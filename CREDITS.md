@@ -4,7 +4,7 @@ Everything in `skills/` is either third-party open-source work copied in unchang
 
 Pinned 2026-12-28. Machine-readable version: `upstream.lock`.
 
-**132 vendored skills from 34 repositories (95 MIT, 37 Apache-2.0), plus 24 skills written here.** 25 of the vendored skills are the field layer added for this area, all from `K-Dense-AI/scientific-agent-skills` at `e4e38c16181e`. The review panel additionally runs 3 vendored engines from `OIerYangJZ/Science-Skill`, listed with the shared material at the end of the table.
+**136 vendored skills from 34 repositories (99 MIT, 37 Apache-2.0), plus 24 skills written here.** 25 of the vendored skills are the field layer added for this area, all from `K-Dense-AI/scientific-agent-skills` at `e4e38c16181e`. The review panel additionally runs 3 vendored engines from `OIerYangJZ/Science-Skill`, listed with the shared material at the end of the table.
 
 ## Vendored skills and shared material
 
@@ -189,6 +189,10 @@ These are original to this repository. Each says so at the top of its `SKILL.md`
 | `skills/review-panel/07-citation-reviewer` | Review panel seat |
 | `skills/review-panel/08-writing-reviewer` | Review panel seat |
 | `skills/review-panel/09-decision` | Review panel seat |
+| `skills/audit-reproducibility` | `pedrohcgs/claude-code-my-workflow` | `.claude/skills/audit-reproducibility` | `fe7077463c06` | MIT | 2026-12-29 |
+| `skills/review-paper` | `pedrohcgs/claude-code-my-workflow` | `.claude/skills/review-paper` | `fe7077463c06` | MIT | 2026-12-29 |
+| `skills/capture-environment` | `pedrohcgs/claude-code-my-workflow` | `.claude/skills/capture-environment` | `fe7077463c06` | MIT | 2026-12-29 |
+| `skills/numerical-reliability-gate` | `fkguo/nullius` | `skills/numerical-reliability-gate` | `3188486f1eaf` | MIT | 2026-12-29 |
 
 ## What the licences require
 
