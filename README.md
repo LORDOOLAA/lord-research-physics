@@ -1,10 +1,10 @@
 # lord-research-physics
 
-Twenty-five agent skills for a physical-sciences project, on top of the 128-skill research pipeline: astronomy data, quantum circuits, materials and thermodynamics, fluid and particle measurement, simulation, and the lab hardware to design and order.
+Twenty-five agent skills for a physical-sciences project, on top of the shared research pipeline: astronomy data, quantum circuits, materials and thermodynamics, fluid and particle measurement, simulation, and the lab hardware to design and order.
 
 It is for a physicist, astronomer, materials scientist or engineer working on an observation, a simulation, a quantum circuit, a battery experiment, a fluid or particle measurement, or a piece of hardware to build. The field layer spans several subfields rather than one, so the first job is picking the four or five skills the project actually uses.
 
-The twenty-five field skills are vendored from public repositories, unchanged, with their upstream commits in `CREDITS.md`. The 128 lifecycle skills are the shared pipeline at core commit `5d2103f` (5d2103f352596a5cafe91886802c20c6b7b75a2b).
+The twenty-five field skills are vendored from public repositories, unchanged, with their upstream commits in `CREDITS.md`. The lifecycle skills are the shared pipeline at core commit `5d2103f` (5d2103f352596a5cafe91886802c20c6b7b75a2b).
 
 ## Start
 
