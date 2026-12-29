@@ -4,7 +4,7 @@ Twenty-five agent skills for a physical-sciences project, on top of the shared r
 
 It is for a physicist, astronomer, materials scientist or engineer working on an observation, a simulation, a quantum circuit, a battery experiment, a fluid or particle measurement, or a piece of hardware to build. The field layer spans several subfields rather than one, so the first job is picking the four or five skills the project actually uses.
 
-The twenty-five field skills are vendored from public repositories, unchanged, with their upstream commits in `CREDITS.md`. The lifecycle skills are the shared pipeline at core commit `b6f4a14` (b6f4a143e0de88b9ad416dccabf69935065f77d3).
+The twenty-five field skills are vendored from public repositories, unchanged, with their upstream commits in `CREDITS.md`. The lifecycle skills are the shared pipeline at core commit `89af486` (89af48657e739a12845c50341178f999893c93e8).
 
 ## Start
 
