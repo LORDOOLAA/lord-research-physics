@@ -56,7 +56,7 @@ class SyncGuardTests(unittest.TestCase):
                                "--from", self.first, "--to", to_sha, "--area", str(self.area)],
                               capture_output=True, text=True)
 
-    def test_a_sync_that_would_clobber_an_area_readme_refuses_and_names_it(self):
+    def test_a_range_that_touches_the_core_readme_carries_the_rest_and_skips_it(self):
         (self.core / "README.md").write_text("core front page, updated\n")
         (self.core / "shared.md").write_text("two\n")
         (self.core / "new.md").write_text("new\n")
@@ -65,15 +65,40 @@ class SyncGuardTests(unittest.TestCase):
 
         result = self.run_sync(second)
 
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("plan    skip   README.md: the area owns this file", result.stdout)
+        self.assertEqual((self.area / "shared.md").read_text(), "two\n",
+                         "the ordinary file in the range was not carried")
+        self.assertTrue((self.area / "new.md").exists(),
+                        "the new file in the range was not carried")
+        after = (self.area / "README.md").read_text()
+        self.assertIn(f"at core commit `{second}`", after)
+        self.assertEqual(after.replace(f"`{second}`", f"`{self.first}`"), self.readme,
+                         "the sync changed something in the README besides the core commit")
+
+    def test_a_range_touching_an_unnamed_workflow_refuses_and_writes_nothing(self):
+        (self.core / ".github" / "workflows").mkdir(parents=True)
+        (self.core / ".github" / "workflows" / "deploy.yml").write_text("name: deploy\n")
+        (self.core / "shared.md").write_text("two\n")
+        git(["add", "-A"], self.core)
+        second = commit(self.core, "other workflow")
+        before = {p: (self.area / p).read_bytes() for p in ["README.md"] if (self.area / p).exists()}
+
+        result = self.run_sync(second)
+
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
-        self.assertIn("REFUSED README.md", result.stdout)
+        self.assertIn("REFUSED .github/workflows/deploy.yml", result.stdout)
+        self.assertIn("core-workflows.txt does not name it", result.stdout)
         self.assertIn("nothing was written", result.stdout)
-        self.assertEqual((self.area / "README.md").read_text(), self.readme,
-                         "the area's README was overwritten")
-        self.assertFalse((self.area / "new.md").exists(),
-                         "the sync wrote a file from a range it had refused")
+        # the plan is printed in full before anything is written
+        self.assertIn("plan    write  shared.md", result.stdout)
+        self.assertIn("plan    refuse .github/workflows/deploy.yml", result.stdout)
+        self.assertFalse((self.area / ".github").exists(),
+                         "the sync wrote into .github/ for a range it had refused")
         self.assertFalse((self.area / "shared.md").exists(),
-                         "the sync wrote part of a refused range")
+                         "the sync wrote an ordinary file from a refused range")
+        for path, data in before.items():
+            self.assertEqual((self.area / path).read_bytes(), data)
 
     def test_a_sync_that_touches_only_core_owned_files_writes_them(self):
         (self.core / "shared.md").write_text("two\n")

@@ -104,58 +104,77 @@ def main() -> int:
         print(f"nothing to do: {args.from_sha[:8]} and {args.to_sha[:8]} are the same tree")
         return 0
 
+    # Two kinds of trouble, and they are not the same thing.
+    #
+    # A path the area owns is a skip: there is a right answer, and it is to leave the
+    # area's file alone. The core's README changing must not stop the other nineteen
+    # paths in the same range from landing, which is what refusing the whole range did.
+    #
+    # A workflow the allowlist does not name, or an area README whose core-commit line
+    # is missing or names a commit this sync is not coming from, is a refusal: there is
+    # no right answer the sync can infer, so it stops.
+    #
+    # Either way the plan is built and printed in full before the first write, so a
+    # refusal cannot half apply and a skip cannot surprise anyone afterwards.
     owners = owned()
     workflows = carryable_workflows()
-    refusals = []
+    plan, refusals = [], []
     for status, path in paths:
         if path in owners:
-            refusals.append((status, path,
-                             f"the area owns this file ({owners[path]}); the core's {status} "
-                             f"would replace it"))
+            plan.append(("skip", path, f"the area owns this file ({owners[path]})"))
         elif path.startswith(WORKFLOW_DIR) and path not in workflows:
-            refusals.append((status, path,
-                             f"it is a workflow, and scripts/core-workflows.txt does not name it; "
-                             f"a workflow carries CI permissions and budget, so the sync does not "
-                             f"write one that is not on that list"))
+            plan.append(("refuse", path,
+                         "it is a workflow and scripts/core-workflows.txt does not name it; a "
+                         "workflow carries CI permissions and budget, so the sync does not write "
+                         "one that is not on that list"))
+            refusals.append(plan[-1])
+        else:
+            plan.append(("delete" if status == "D" else "write", path, ""))
+
+    readme_path = os.path.join(args.area, AREA_README)
+    readme = None
+    found = None
+    if not os.path.exists(readme_path):
+        refusals.append(("refuse", AREA_README,
+                         "the area has no README, so there is no core-commit line to keep true"))
+    else:
+        readme = open(readme_path, encoding="utf-8").read()
+        found = CORE_COMMIT.search(readme)
+        if not found:
+            refusals.append(("refuse", AREA_README,
+                             "it carries no \"at core commit `<sha>`\" line, so the sync cannot "
+                             f"record that this area is on {args.to_sha[:8]}"))
+        elif found.group(1) != args.from_sha:
+            refusals.append(("refuse", AREA_README,
+                             f"it names core {found.group(1)[:8]} and this sync is from "
+                             f"{args.from_sha[:8]}; the area is not where the sync thinks it is"))
+
+    for kind, path, why in plan:
+        print(f"plan    {kind:6s} {path}{': ' + why if why else ''}")
+    print(f"plan    {'skip' if found else 'refuse':6s} {AREA_README}: rewrite the core-commit "
+          f"line to {args.to_sha[:8]}, leave every other byte alone")
+
     if refusals:
-        for status, path, why in refusals:
+        for _, path, why in refusals:
             print(f"REFUSED {path}: {why}")
-        print(f"refused: {len(refusals)} of {len(paths)} path(s) may not be carried; "
-              f"nothing was written")
+        print(f"refused: {len(refusals)} path(s) have no answer the sync can infer; nothing was "
+              f"written, including the {len([p for p in plan if p[0] != 'refuse'])} path(s) it "
+              f"would have carried")
         print("if the core really needs to change one of these, change it in the area "
               "repository and leave it out of the sync range")
         return 1
 
-    # The area README is not ours to write, but one line inside it is the core's
-    # own assertion: "the lifecycle skills are the shared pipeline at core commit
-    # `<sha>`". Leaving that to a person is how a fleet ends up at one commit and
-    # saying another, so the sync rewrites that one line and nothing else - and
-    # refuses the whole sync if the line is not there, rather than skipping it and
-    # leaving a stale claim behind.
-    readme_path = os.path.join(args.area, AREA_README)
-    if not os.path.exists(readme_path):
-        print(f"REFUSED {AREA_README}: the area has no README, so there is no core-commit "
-              f"line to keep true; nothing was written")
-        return 1
-    readme = open(readme_path, encoding="utf-8").read()
-    found = CORE_COMMIT.search(readme)
-    if not found:
-        print(f"REFUSED {AREA_README}: it carries no \"at core commit `<sha>`\" line, so the "
-              f"sync cannot record that this area is on {args.to_sha[:8]}; nothing was written")
-        return 1
-    if found.group(1) != args.from_sha:
-        print(f"REFUSED {AREA_README}: it names core {found.group(1)[:8]}, and this sync is from "
-              f"{args.from_sha[:8]}. The area is not where the sync thinks it is; check it before "
-              f"writing anything")
-        return 1
-
-    for status, path in paths:
+    carried = skipped = 0
+    for kind, path, why in plan:
+        if kind == "skip":
+            skipped += 1
+            continue
         target = os.path.join(args.area, path)
-        if status == "D":
+        if kind == "delete":
             if os.path.exists(target):
                 if not args.dry_run:
                     os.unlink(target)
-                print(f"delete {path}")
+                print(f"delete  {path}")
             continue
         content = git(["show", f"{args.to_sha}:{path}"], args.core)
         if not args.dry_run:
@@ -163,7 +182,8 @@ def main() -> int:
             with open(target, "wb") as fh:
                 fh.write(content)
             os.chmod(target, mode_of(args.core, args.to_sha, path))
-        print(f"write  {path} ({len(content)} bytes)")
+        carried += 1
+        print(f"write   {path} ({len(content)} bytes)")
 
     updated = readme[:found.start(1)] + args.to_sha + readme[found.end(1):]
     if not args.dry_run:
@@ -171,8 +191,8 @@ def main() -> int:
             fh.write(updated)
     print(f"rewrite {AREA_README}: core commit {found.group(1)[:8]} -> {args.to_sha[:8]}, "
           f"one line, the rest of the file unchanged")
-    print(f"{len(paths)} path(s) {'would be ' if args.dry_run else ''}written; "
-          f"none of them belongs to the area")
+    print(f"{carried} path(s) {'would be ' if args.dry_run else ''}carried, {skipped} skipped "
+          f"because the area owns them")
     return 0
 
 
