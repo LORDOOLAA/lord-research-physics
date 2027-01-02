@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 
@@ -31,6 +32,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OWNED_FILE = os.path.join(HERE, "area-owned.txt")
 WORKFLOWS_FILE = os.path.join(HERE, "core-workflows.txt")
 WORKFLOW_DIR = ".github/"
+CORE_COMMIT = re.compile(r"at core commit `([0-9a-f]{7,40})`")
+AREA_README = "README.md"
 
 
 def owned() -> dict[str, str]:
@@ -123,6 +126,29 @@ def main() -> int:
               "repository and leave it out of the sync range")
         return 1
 
+    # The area README is not ours to write, but one line inside it is the core's
+    # own assertion: "the lifecycle skills are the shared pipeline at core commit
+    # `<sha>`". Leaving that to a person is how a fleet ends up at one commit and
+    # saying another, so the sync rewrites that one line and nothing else - and
+    # refuses the whole sync if the line is not there, rather than skipping it and
+    # leaving a stale claim behind.
+    readme_path = os.path.join(args.area, AREA_README)
+    if not os.path.exists(readme_path):
+        print(f"REFUSED {AREA_README}: the area has no README, so there is no core-commit "
+              f"line to keep true; nothing was written")
+        return 1
+    readme = open(readme_path, encoding="utf-8").read()
+    found = CORE_COMMIT.search(readme)
+    if not found:
+        print(f"REFUSED {AREA_README}: it carries no \"at core commit `<sha>`\" line, so the "
+              f"sync cannot record that this area is on {args.to_sha[:8]}; nothing was written")
+        return 1
+    if found.group(1) != args.from_sha:
+        print(f"REFUSED {AREA_README}: it names core {found.group(1)[:8]}, and this sync is from "
+              f"{args.from_sha[:8]}. The area is not where the sync thinks it is; check it before "
+              f"writing anything")
+        return 1
+
     for status, path in paths:
         target = os.path.join(args.area, path)
         if status == "D":
@@ -139,6 +165,12 @@ def main() -> int:
             os.chmod(target, mode_of(args.core, args.to_sha, path))
         print(f"write  {path} ({len(content)} bytes)")
 
+    updated = readme[:found.start(1)] + args.to_sha + readme[found.end(1):]
+    if not args.dry_run:
+        with open(readme_path, "w", encoding="utf-8") as fh:
+            fh.write(updated)
+    print(f"rewrite {AREA_README}: core commit {found.group(1)[:8]} -> {args.to_sha[:8]}, "
+          f"one line, the rest of the file unchanged")
     print(f"{len(paths)} path(s) {'would be ' if args.dry_run else ''}written; "
           f"none of them belongs to the area")
     return 0

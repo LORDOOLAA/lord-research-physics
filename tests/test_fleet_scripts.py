@@ -44,6 +44,9 @@ class SyncGuardTests(unittest.TestCase):
         (self.core / "shared.md").write_text("one\n")
         git(["add", "-A"], self.core)
         self.first = commit(self.core, "first")
+        self.readme = (f"# area front page\n\nThe lifecycle skills are the shared pipeline "
+                       f"at core commit `{self.first}`.\n\nNothing else on this page changes.\n")
+        (self.area / "README.md").write_text(self.readme)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -54,7 +57,6 @@ class SyncGuardTests(unittest.TestCase):
                               capture_output=True, text=True)
 
     def test_a_sync_that_would_clobber_an_area_readme_refuses_and_names_it(self):
-        (self.area / "README.md").write_text("area front page\n")
         (self.core / "README.md").write_text("core front page, updated\n")
         (self.core / "shared.md").write_text("two\n")
         (self.core / "new.md").write_text("new\n")
@@ -66,7 +68,7 @@ class SyncGuardTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertIn("REFUSED README.md", result.stdout)
         self.assertIn("nothing was written", result.stdout)
-        self.assertEqual((self.area / "README.md").read_text(), "area front page\n",
+        self.assertEqual((self.area / "README.md").read_text(), self.readme,
                          "the area's README was overwritten")
         self.assertFalse((self.area / "new.md").exists(),
                          "the sync wrote a file from a range it had refused")
@@ -74,7 +76,6 @@ class SyncGuardTests(unittest.TestCase):
                          "the sync wrote part of a refused range")
 
     def test_a_sync_that_touches_only_core_owned_files_writes_them(self):
-        (self.area / "README.md").write_text("area front page\n")
         (self.core / "shared.md").write_text("two\n")
         git(["add", "-A"], self.core)
         second = commit(self.core, "second")
@@ -83,7 +84,49 @@ class SyncGuardTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.area / "shared.md").read_text(), "two\n")
-        self.assertEqual((self.area / "README.md").read_text(), "area front page\n")
+
+    def test_the_core_commit_line_is_updated_and_nothing_else_changes(self):
+        (self.core / "shared.md").write_text("two\n")
+        git(["add", "-A"], self.core)
+        second = commit(self.core, "second")
+
+        result = self.run_sync(second)
+
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        after = (self.area / "README.md").read_text()
+        self.assertIn(f"at core commit `{second}`", after)
+        # the whole file, with the one line put back as it was, is byte-identical
+        restored = after.replace(f"`{second}`", f"`{self.first}`")
+        self.assertEqual(restored, self.readme,
+                         "the sync changed something in the README besides the core commit")
+
+    def test_a_readme_without_the_core_commit_line_is_refused_and_named(self):
+        (self.area / "README.md").write_text("a front page with no core commit on it\n")
+        (self.core / "shared.md").write_text("two\n")
+        git(["add", "-A"], self.core)
+        second = commit(self.core, "second")
+
+        result = self.run_sync(second)
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("REFUSED README.md", result.stdout)
+        self.assertIn("no", result.stdout.lower())
+        self.assertFalse((self.area / "shared.md").exists(),
+                         "the sync wrote files for a README it refused")
+        self.assertEqual((self.area / "README.md").read_text(),
+                         "a front page with no core commit on it\n")
+
+    def test_a_readme_naming_a_different_commit_is_refused(self):
+        (self.area / "README.md").write_text(f"at core commit `{'0' * 40}`\n")
+        (self.core / "shared.md").write_text("two\n")
+        git(["add", "-A"], self.core)
+        second = commit(self.core, "second")
+
+        result = self.run_sync(second)
+
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("REFUSED README.md", result.stdout)
+        self.assertIn("not where the sync thinks it is", result.stdout)
 
     def test_a_range_that_changes_the_allowed_workflow_carries_it(self):
         (self.core / ".github" / "workflows").mkdir(parents=True)
@@ -94,6 +137,7 @@ class SyncGuardTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual((self.area / ".github" / "workflows" / "checks.yml").read_text(),
                          "name: checks\n")
+        self.assertIn(f"at core commit `{second}`", (self.area / "README.md").read_text())
 
     def test_a_range_that_changes_another_workflow_is_refused_and_named(self):
         (self.core / ".github" / "workflows").mkdir(parents=True)
