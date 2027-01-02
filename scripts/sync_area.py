@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""sync_area.py - copy the core's changes into an area, refusing what the area owns.
+
+An area repository is the core pipeline plus one field's skills. Keeping it at the
+core commit means copying the core's changes into it, and that copy has one way to
+go badly wrong: some files belong to the area, not the core, and overwriting one
+does not update the area, it erases part of it. The 79bbb42 sync replaced eleven
+area READMEs with the core's front page before anyone noticed. Catching that from
+a fresh clone afterwards is a good instinct and a bad control, because the next
+person will not check.
+
+So the guard is here, before anything is written. Every path the range touches is
+checked against scripts/area-owned.txt first, and if any of them is on that list
+the sync writes nothing at all and names the file it refused.
+
+Usage
+  sync_area.py --core ../research-skills --from <sha> --to <sha> --area ../lord-research-math
+  sync_area.py ... --dry-run
+
+Exit 0 when every changed path was written, 1 when the sync refused, 2 on a usage
+or git error.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OWNED_FILE = os.path.join(HERE, "area-owned.txt")
+WORKFLOWS_FILE = os.path.join(HERE, "core-workflows.txt")
+WORKFLOW_DIR = ".github/"
+
+
+def owned() -> dict[str, str]:
+    """The paths an area owns, and the reason each is on the list."""
+    out = {}
+    with open(OWNED_FILE, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            path, _, reason = line.partition("  ")
+            out[path.strip()] = reason.strip()
+    return out
+
+
+def carryable_workflows() -> dict[str, str]:
+    """The workflow paths the sync may carry, and why each is allowed."""
+    out = {}
+    with open(WORKFLOWS_FILE, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            path, _, reason = line.partition("  ")
+            out[path.strip()] = reason.strip()
+    return out
+
+
+def git(args: list[str], cwd: str) -> bytes:
+    proc = subprocess.run(["git", "-C", cwd] + args, capture_output=True)
+    if proc.returncode != 0:
+        raise SystemExit(f"git {' '.join(args)} failed in {cwd}: "
+                         f"{proc.stderr.decode('utf-8', 'replace').strip()}")
+    return proc.stdout
+
+
+def changed(core: str, from_sha: str, to_sha: str) -> list[tuple[str, str]]:
+    """The paths the range touches, as (status, path)."""
+    raw = git(["diff", "--name-status", "--no-renames", from_sha, to_sha], core)
+    out = []
+    for line in raw.decode("utf-8", "replace").splitlines():
+        if not line.strip():
+            continue
+        status, _, path = line.partition("\t")
+        out.append((status.strip(), path.strip()))
+    return out
+
+
+def mode_of(core: str, sha: str, path: str) -> int:
+    raw = git(["ls-tree", sha, "--", path], core).decode("utf-8", "replace").strip()
+    if not raw:
+        return 0o644
+    return 0o755 if raw.split()[0] == "100755" else 0o644
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--core", required=True, help="a checkout of the core repository")
+    ap.add_argument("--from", dest="from_sha", required=True, help="the core commit the area is on")
+    ap.add_argument("--to", dest="to_sha", required=True, help="the core commit to bring it to")
+    ap.add_argument("--area", required=True, help="the area repository to write into")
+    ap.add_argument("--dry-run", action="store_true")
+    args = ap.parse_args()
+
+    paths = changed(args.core, args.from_sha, args.to_sha)
+    if not paths:
+        print(f"nothing to do: {args.from_sha[:8]} and {args.to_sha[:8]} are the same tree")
+        return 0
+
+    owners = owned()
+    workflows = carryable_workflows()
+    refusals = []
+    for status, path in paths:
+        if path in owners:
+            refusals.append((status, path,
+                             f"the area owns this file ({owners[path]}); the core's {status} "
+                             f"would replace it"))
+        elif path.startswith(WORKFLOW_DIR) and path not in workflows:
+            refusals.append((status, path,
+                             f"it is a workflow, and scripts/core-workflows.txt does not name it; "
+                             f"a workflow carries CI permissions and budget, so the sync does not "
+                             f"write one that is not on that list"))
+    if refusals:
+        for status, path, why in refusals:
+            print(f"REFUSED {path}: {why}")
+        print(f"refused: {len(refusals)} of {len(paths)} path(s) may not be carried; "
+              f"nothing was written")
+        print("if the core really needs to change one of these, change it in the area "
+              "repository and leave it out of the sync range")
+        return 1
+
+    for status, path in paths:
+        target = os.path.join(args.area, path)
+        if status == "D":
+            if os.path.exists(target):
+                if not args.dry_run:
+                    os.unlink(target)
+                print(f"delete {path}")
+            continue
+        content = git(["show", f"{args.to_sha}:{path}"], args.core)
+        if not args.dry_run:
+            os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
+            with open(target, "wb") as fh:
+                fh.write(content)
+            os.chmod(target, mode_of(args.core, args.to_sha, path))
+        print(f"write  {path} ({len(content)} bytes)")
+
+    print(f"{len(paths)} path(s) {'would be ' if args.dry_run else ''}written; "
+          f"none of them belongs to the area")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

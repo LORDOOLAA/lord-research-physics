@@ -39,3 +39,15 @@ jobs:
       # checker cannot pass by finding nothing.
       - name: Run the structural checks
         run: python3 scripts/check_repo.py
+
+      # The sync guard's own test, so a change that lets the sync write an
+      # area-owned file is caught here rather than by a reader of the area.
+      - name: Run the fleet script tests
+        run: python3 -m unittest discover -s tests -t .
+
+      # An area README names the core commit it is on, and until now nothing
+      # compared the tree against it: the fleet sat two commits behind while all
+      # eleven READMEs named the older commit. In the core this reports that the
+      # README names no core commit and passes, so the same step can run in both.
+      - name: Check the tree against the core commit its README names
+        run: python3 scripts/check_drift.py

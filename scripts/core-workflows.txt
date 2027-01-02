@@ -1,0 +1,11 @@
+# Workflow files the sync may carry into an area. Everything else under .github/ is refused.
+#
+# A workflow is where a repository's CI budget, permissions and secrets live, so the
+# sync treats the whole directory as untouchable by default: it is the one part of a
+# repository an automated copy can change in a way nobody reads. This file is the
+# door in that wall, and it is deliberately a short list with a reason per line. A
+# workflow that is not named here is refused and named in the refusal, so carrying a
+# new one is a decision somebody writes down rather than a side effect of a sync.
+#
+# Format: path, two spaces, the reason it may be carried.
+.github/workflows/checks.yml  the structural checks every repository runs: the one workflow whose content is meant to be identical in the core and in all eleven areas

@@ -1,0 +1,16 @@
+# Paths an area repository owns. The sync never writes these.
+#
+# An area is the core pipeline plus one field's skills, so most of its files come
+# from the core and are replaced by the sync. These six are the exception: each
+# one is written for that area and says something the core cannot know. A sync
+# that overwrites them does not update the area, it erases part of it. That has
+# happened: the 79bbb42 sync replaced eleven area READMEs with the core's before
+# anyone noticed.
+#
+# The format is one path per line, then two spaces and the reason.
+README.md  the area's own front page: its name, its field skills, its count, the core commit it is on
+CREDITS.md  the area's vendored skills and their upstream commits
+SOURCES.md  where each of the area's skills came from
+skills.json  the area's skill manifest
+upstream.lock  the pins for the area's vendored skills
+link-exceptions.txt  the area's own unresolved links, each with its reason
